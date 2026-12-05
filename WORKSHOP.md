@@ -22,16 +22,32 @@ backend.py  (ShopLite, intentionally broken)
 ## Before you arrive
 
 1. **Install uv:** https://docs.astral.sh/uv/getting-started/installation/
-   - Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
-   - Close **every** terminal (VS Code too), open a new one, and run `uv --version`.
-   - *"uv is not recognized"* (Windows): add the **folder** `C:\Users\<you>\.local\bin` to your
-     user PATH (the folder, **not** `...\bin\uv.exe`), then reopen the terminal.
-2. **Install Git** (https://git-scm.com) and **Node.js 20+** (https://nodejs.org).
-3. **Install Codex CLI and sign in:**
+   - **Windows** (PowerShell):
+     ```powershell
+     irm https://astral.sh/uv/install.ps1 | iex
+     ```
+     From **cmd** instead of PowerShell:
+     `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+   - **macOS / Linux** (Terminal):
+     ```bash
+     curl -LsSf https://astral.sh/uv/install.sh | sh
+     ```
+   - Check it worked: `uv --version`. If the command isn't found, open a **new** terminal
+     (in VS Code, quit and reopen the whole app, not just the terminal tab).
+   - Still *"uv is not recognized"* on Windows? Add the **folder** `C:\Users\<you>\.local\bin` to
+     your user PATH (the folder, **not** `...\bin\uv.exe`), then reopen the terminal.
+   - Still *"command not found: uv"* on macOS / Linux? Run `source $HOME/.local/bin/env`, or open a new terminal.
+2. **Install Git and Node.js 20+:**
+   - **Windows:** https://git-scm.com and https://nodejs.org
+   - **macOS:** run `git --version` (if Git is missing, macOS offers to install it), then install
+     Node from https://nodejs.org, or with Homebrew: `brew install node`
+3. **Install Codex CLI and sign in** (same on every OS):
    ```bash
    npm install -g @openai/codex
    codex            # sign in with your ChatGPT account or API key, then type /quit
    ```
+   macOS: if npm fails with `EACCES` (permission denied), install Node with Homebrew
+   (`brew install node`) and run the command again. Don't use `sudo`.
 
 ---
 
@@ -39,8 +55,8 @@ backend.py  (ShopLite, intentionally broken)
 
 **Get the repo:**
 ```bash
-git clone <REPO_URL>
-cd mcp-workshop
+git clone https://github.com/SecretOfficer/OpenAI.git
+cd OpenAI
 ```
 
 **Two terminals, both in the project folder:**
@@ -416,6 +432,7 @@ uv run scripts/hit.py /orders/checkout     # -> HTTP 200
 | Symptom | Fix |
 |---|---|
 | `uv` not recognized (Windows) | Add the **folder** `C:\Users\<you>\.local\bin` to PATH (not `uv.exe`), then reopen **all** terminals |
+| `command not found: uv` (macOS / Linux) | `source $HOME/.local/bin/env`, or open a new terminal |
 | A tool doesn't give the expected output | Paste the command and its output into Codex once and ask it to fix `mcp_server.py`. Still wrong? Ask a TA for the catch-up file |
 | `Error: Connection closed` | Run `uv run mcp_server.py` to see the real error, then Ctrl+C |
 | `fastmcp list` doesn't show your tool | That step's code is missing. Re-run the prompt card or ask for the catch-up file |
@@ -425,7 +442,7 @@ uv run scripts/hit.py /orders/checkout     # -> HTTP 200
 | Inspector shows old behaviour | Click **Disconnect → Connect** |
 | Codex doesn't list the server | `codex mcp list`; re-add it with the absolute path; restart `codex`. Slow start: add `startup_timeout_sec = 30` under `[mcp_servers.shoplite-ops]` in `~/.codex/config.toml` |
 | Changed `mcp_server.py` while Codex was running | Restart Codex: it keeps the old server process |
-| `port 8000 is already in use` | `uv run service.py stop`, or close whatever holds port 8000 |
+| `port 8000 is already in use` | `uv run service.py stop`. Still busy? Find what holds it: `lsof -i :8000` (macOS / Linux) or `netstat -ano \| findstr :8000` (Windows) |
 | Start over | `uv run service.py reset`, then `uv run service.py restart` |
 
 ## Cleanup
