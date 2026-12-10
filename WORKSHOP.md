@@ -2,127 +2,86 @@
 
 > You'll build **`shoplite-ops`**, an MCP server that gives an AI agent "hands and eyes" on a
 > broken backend. **You won't type the code: you'll prompt Codex to write it**, review what it
-> wrote, and prove it works by trying each tool and writing your own tests. At the end, Codex uses the tools *you*
-> specified to diagnose, fix and restart the broken service on its own.
+> wrote, and try each tool. At the end, Codex uses the tools *you* built to diagnose, fix and
+> restart the broken service on its own.
 >
 > This guide follows the slides in order. Copy every prompt and command from here.
-
-```
-Codex CLI  (the brain: model + agent loop)
-   │  JSON-RPC over stdio
-   ▼
-mcp_server.py  (hands and eyes: your tools)
-   │  HTTP · log files · processes
-   ▼
-backend.py  (ShopLite, intentionally broken)
-```
 
 ---
 
 ## Before you arrive
 
-1. **Install uv:** https://docs.astral.sh/uv/getting-started/installation/
-   - **Windows** (PowerShell):
-     ```powershell
-     irm https://astral.sh/uv/install.ps1 | iex
-     ```
-     From **cmd** instead of PowerShell:
-     `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
-   - **macOS / Linux** (Terminal):
-     ```bash
-     curl -LsSf https://astral.sh/uv/install.sh | sh
-     ```
-   - Check it worked: `uv --version`. If the command isn't found, open a **new** terminal
-     (in VS Code, quit and reopen the whole app, not just the terminal tab).
-   - Still *"uv is not recognized"* on Windows? Add the **folder** `C:\Users\<you>\.local\bin` to
-     your user PATH (the folder, **not** `...\bin\uv.exe`), then reopen the terminal.
-   - Still *"command not found: uv"* on macOS / Linux? Run `source $HOME/.local/bin/env`, or open a new terminal.
-2. **Install Git and Node.js 20+:**
-   - **Windows:** https://git-scm.com and https://nodejs.org
-   - **macOS:** run `git --version` (if Git is missing, macOS offers to install it), then install
-     Node from https://nodejs.org, or with Homebrew: `brew install node`
-3. **Install Codex CLI and sign in** (same on every OS):
+Install these at home, not on the day.
+
+1. **uv**
+   - Windows (PowerShell): `irm https://astral.sh/uv/install.ps1 | iex`
+   - macOS / Linux (Terminal): `curl -LsSf https://astral.sh/uv/install.sh | sh`
+2. **Git** (https://git-scm.com) and **Node.js 20+** (https://nodejs.org)
+3. **Codex CLI**, then sign in once and type `/quit`:
    ```bash
    npm install -g @openai/codex
-   codex            # sign in with your ChatGPT account or API key, then type /quit
+   codex
    ```
-   macOS: if npm fails with `EACCES` (permission denied), install Node with Homebrew
-   (`brew install node`) and run the command again. Don't use `sudo`.
+
+Open a new terminal and check `uv --version` and `codex --version` both work.
+
+---
+
+## Workshop flow
+
+| Phase | Time | What happens |
+|---|---|---|
+| 1 · The Paradigm Shift | 0:00 – 0:30 | LLMs, MCP, harness vs server, the tech stack |
+| 2 · Sandbox Setup | 0:30 – 1:00 | Clone the repo, start ShopLite, see it fail |
+| 3 · Build the MCP Server | 1:00 – 2:00 | Step 0, then four tools, one prompt card at a time |
+| 4 · Defensive AI & Testing | 2:00 – 2:45 | Inspector, Pydantic limits, Codex-written tests |
+| 5 · Integration Finale | 2:45 – 3:00 | Connect to Codex, one prompt, watch it fix the bug |
+
+Codex is used from Phase 3 onwards.
+
+## The ideas (Phase 1)
+
+- **An LLM predicts the next token.** It only knows what's in its context window, and it can
+  only produce text: it can't run anything by itself.
+- **MCP (Model Context Protocol)** is one open standard for connecting AI apps to tools and data.
+- **Harness vs server.** Codex is the brain. Your MCP server is the hands and eyes.
+- **The stack.** Python · FastMCP · uv · JSON-RPC.
+- **The flip side.** An MCP server is an API you hand to an unpredictable caller.
 
 ---
 
 ## Today's journey
 
-**Get the repo:**
+Get the starter repo:
 ```bash
 git clone https://github.com/SecretOfficer/OpenAI.git
 cd OpenAI
 ```
 
-**Two terminals, both in the project folder:**
-- **Terminal A** runs commands (`uv run ...`).
-- **Terminal B** runs Codex (`codex`).
-
-**Project map**
-
-| File | What it is |
-|---|---|
-| `backend.py` | ShopLite, a FastAPI shop backend with a deliberate bug. Don't touch it |
-| `service.py` | Starts, stops and restarts the backend |
-| `mcp_server.py` | **Your MCP server.** Codex creates it from your prompts |
-| `tests/` | **Your tests.** Codex writes them later |
-| `AGENTS.md` | House rules Codex reads automatically |
-| `scripts/hit.py` | Sends one request to the backend (works on every OS) |
-
----
-
-## The ideas (slides: LLMs → The flip side)
-
-- **An LLM predicts the next token.** It only knows what's in its context window, and it can only
-  produce text: it can't run anything by itself.
-- **MCP (Model Context Protocol)** is one open standard for connecting AI apps to tools and data.
-  Build a server once, and any MCP-capable harness can use it.
-- **Harness vs server.** Codex is the brain: it runs the model and the agent loop and edits files.
-  Your MCP server is the hands and eyes: it does exactly what a tool call asks, nothing more.
-- **The stack.** Python · **FastMCP** (`@mcp.tool` turns a function into a tool: type hints become
-  the schema, the docstring becomes the description) · **uv** (identical environments) ·
-  **JSON-RPC** over stdin/stdout (so a server must never `print()`).
-- **The flip side.** An MCP server is an API you hand to a non-deterministic caller. Goal: useful
-  capabilities, without unrestricted control.
-
----
+Open **two terminals** in this folder:
+- **Terminal A** runs commands.
+- **Terminal B** runs Codex.
 
 ## Set up and meet ShopLite
 
 Terminal A:
 ```bash
 uv sync
-uv run scripts/verify_setup.py      # every line should say [OK ]
-uv run service.py start             # backend runs in the background on port 8000
+uv run scripts/verify_setup.py
+uv run service.py start
 ```
 > **Don't fix the bug.** That's the AI agent's job at the end.
+>
+> Windows: *"uv is not recognized"* → add the folder `C:\Users\<you>\.local\bin` to PATH, then reopen all terminals.
 
 ## Reproduce and investigate
 
+Terminal A:
 ```bash
 uv run scripts/hit.py /orders/checkout     # HTTP 500
 uv run scripts/hit.py /health              # HTTP 503 degraded
 uv run scripts/generate_traffic.py 2000    # realistic, noisy logs
 ```
-Look at the last lines of the log:
-```bash
-tail -n 3 logs/app.jsonl                   # macOS / Linux
-Get-Content logs\app.jsonl -Tail 3         # Windows PowerShell
-```
-Each line is one JSON object, and crashes include the full Python `"traceback"`.
-
-Now open **Terminal B** in the same folder and start Codex:
-```bash
-codex
-```
-If it asks whether to trust the folder, answer yes. Type `/status` to check you're signed in.
-
-✅ **Checkpoint:** 500 from checkout, 503 from health, and Codex is open and signed in.
 
 ---
 
@@ -138,15 +97,21 @@ If it asks whether to trust the folder, answer yes. Type `/status` to check you'
 ## The build loop
 
 1. **Prompt:** copy the prompt card into Codex (Terminal B).
-2. **Review:** read what Codex wrote, using the checklist, before you approve it.
-3. **Check:** in Terminal A, try the tool yourself and compare with the expected output.
-4. **Stuck?** Ask a TA for that step's catch-up file.
+2. **Review:** read what Codex wrote, using the checklist.
+3. **Check:** try the tool yourself in Terminal A.
+4. **Stuck?** Ask a volunteer for help.
 
-> **Catch-up files.** There are no solutions in this repo, so neither you nor Codex can peek
-> ahead. A TA gives you one file: save it as `mcp_server.py` in the project root, replacing yours,
-> then tell Codex: *"I replaced mcp_server.py with a reference version. Re-read it before the next change."*
+Start Codex in **Terminal B**:
+```bash
+codex
+```
 
-### Warm-up · Step 0: the smallest MCP server
+To try a tool in **Terminal A** (replace `ping` with the tool's name):
+```bash
+uv run fastmcp call mcp_server.py ping
+```
+
+### Warm-up · Step 0: the smallest server
 
 **Prompt card:**
 ```text
@@ -158,24 +123,12 @@ Don't create or edit any other file.
 ```
 
 **Review:**
-- [ ] Logging goes to `sys.stderr`, and there's no `print(` anywhere.
+- [ ] Logging goes to stderr, and there's no `print(` anywhere.
 - [ ] Only `mcp_server.py` was created.
-
-**Check** (Terminal A):
-```bash
-uv run fastmcp list mcp_server.py
-uv run fastmcp call mcp_server.py ping        # -> "pong"
-```
-> **"Error: Connection closed"?** The server crashed before answering. Run `uv run mcp_server.py`
-> to see the real error, then press Ctrl+C.
-
-Catch-up file: `01_step0.py`
 
 ---
 
 ## Tool 1 · Service Health Checker
-
-*Docstrings are prompts: they steer the agent's next move.*
 
 **Prompt card:**
 ```text
@@ -191,19 +144,7 @@ In mcp_server.py, add a read-only health check for the ShopLite backend.
 - [ ] A connection error is caught, so the tool can never raise.
 - [ ] `readOnlyHint` is set.
 
-**Check:**
-```bash
-uv run fastmcp call mcp_server.py check_service_health     # -> DEGRADED
-uv run service.py stop
-uv run fastmcp call mcp_server.py check_service_health     # -> DOWN
-uv run service.py start
-```
-Catch-up file: `02_tool1.py`
-
 ## Tool 2 · Intelligent Log Reader
-
-*Tool output = tokens.* Everything a tool returns lands in the model's context window, so the
-prompt has to demand filtering: tail → filter → extract → merge.
 
 **Prompt card:**
 ```text
@@ -216,21 +157,11 @@ Return {"lines_scanned": ..., "errors_found": <total count>, "unique_errors": [.
 ```
 
 **Review:**
-- [ ] `deque(..., maxlen=lines)`, and no `readlines()` or `read()` of the whole file.
+- [ ] `deque(..., maxlen=lines)`, and no reading of the whole file.
 - [ ] Lines without a traceback are skipped.
 - [ ] Tracebacks are trimmed, and duplicates are merged with a `count`.
 
-**Check:**
-```bash
-uv run scripts/hit.py /orders/checkout
-uv run fastmcp call mcp_server.py query_error_logs lines=50        # one short traceback into backend.py
-uv run fastmcp call mcp_server.py query_error_logs lines=1000000   # it works... and it shouldn't
-```
-Catch-up file: `03_tool2.py`
-
 ## Tool 3 · Safe Service Restarter
-
-*Your prompt is a security spec. Your review is the security check.*
 
 **Prompt card:**
 ```text
@@ -242,20 +173,12 @@ In mcp_server.py, add a tool redeploy_service() -> dict that restarts the backen
 - Docstring: call this after editing backend.py; it returns proof that the restart worked.
 ```
 
-**Review:** this is the step where review matters most.
+**Review:**
 - [ ] No `shell=True`, no `os.system`, and no command built from a string.
 - [ ] The function takes no parameters.
-- [ ] Both timeouts are set (`timeout=45` on the subprocess, `timeout=60` on the tool).
-
-**Check:**
-```bash
-uv run fastmcp call mcp_server.py redeploy_service      # new PID, health_after still DEGRADED
-```
-Catch-up file: `04_tool3.py`
+- [ ] Both timeouts are set (`timeout=45` and `timeout=60`).
 
 ## Tool 4 · Bug Reproducer
-
-*Every parameter you remove is a mistake the AI can't make.*
 
 **Prompt card:**
 ```text
@@ -272,57 +195,31 @@ In mcp_server.py, add a tool reproduce_bug(endpoint: Literal["/orders/checkout",
 - [ ] There's no `method` parameter: `ENDPOINT_METHODS` picks it.
 - [ ] The response body is capped at 500 characters.
 
-**Check:**
-```bash
-uv run fastmcp call mcp_server.py reproduce_bug                                 # broken: true, 500
-uv run fastmcp call mcp_server.py reproduce_bug endpoint=/products              # broken: false, 200
-uv run fastmcp call mcp_server.py reproduce_bug endpoint=/admin/drop-database   # validation error
-```
-Catch-up file: `05_tool4.py`
-
-✅ **Checkpoint:** `uv run fastmcp list mcp_server.py` shows 5 tools (`ping` + the four above), and each one gave the expected output.
-
 ---
 
 ## Be the AI: MCP Inspector
 
+Terminal A:
 ```bash
 npx @modelcontextprotocol/inspector uv run mcp_server.py
 ```
-Type `y` if asked to install. A browser tab opens; if not, copy the **full URL, including
-`?MCP_INSPECTOR_API_TOKEN=...`**, from the terminal.
 
-1. **Connect**, open the **Tools** tab, then **List Tools**. You should see 5 tools.
-2. Open `query_error_logs`: `lines` is a bare integer with no limits.
-3. Run it with `lines = 50`, then `lines = 1000000`. Both are accepted.
-4. Open `reproduce_bug`: `endpoint` is a dropdown, because the `Literal` became an allow-list.
+- Discover the tools, and read their schemas and descriptions: this is what the model sees.
+- Invoke each tool and inspect the raw JSON.
 
-**Question:** what stops a hallucinating model from asking for a million lines?
+**Question:** `query_error_logs` accepts `lines = 1,000,000`. What stops a hallucinating model
+from asking for that?
 
 ## Pydantic validation
-
-*If it's not in the schema, it's not a guardrail.*
 
 **Prompt card:**
 ```text
 In mcp_server.py, constrain the `lines` parameter of query_error_logs so it must be between 1 and 100. Use typing.Annotated with pydantic.Field(ge=1, le=100, description="How many of the most recent log lines to scan (1-100)."). Keep the default of 50 and change nothing else.
 ```
+
 **Review:** only the signature of `query_error_logs` changed.
 
-**Check:**
-```bash
-uv run fastmcp call mcp_server.py query_error_logs lines=1000000   # -> validation error
-uv run fastmcp call mcp_server.py query_error_logs lines=50        # -> still works
-```
-In the Inspector, click **Disconnect → Connect** to reload the server. The schema now shows
-`minimum: 1, maximum: 100`, and `1000000` is rejected before your code runs.
-
-Catch-up file: `06_guardrail.py`
-
 ## Testing with FastMCP's memory client
-
-Real MCP calls in memory: no subprocess, no network, no tokens. Codex writes the tests; you check
-they really test something.
 
 **Prompt card:**
 ```text
@@ -339,23 +236,14 @@ Then run uv run pytest -v. If a test fails because of mcp_server.py, explain why
 
 **Review the tests.** Red flags: `assert True`, swallowed exceptions, tests that only send bad
 input, a "restart" test that really restarts.
-- [ ] The DOWN test really points at port 59999.
-- [ ] The subprocess test replaces `subprocess.run`, so nothing really restarts.
-- [ ] At least one test calls `reproduce_bug` with a *valid* endpoint.
-
-**Check:**
-```bash
-uv run pytest -v                          # every test should pass
-```
-Catch-up file: `test_mcp_server.py`, saved as `tests/test_mcp_server.py`.
 
 ## Why never shell=True
 
-**Break it on purpose.** In `mcp_server.py`, find `subprocess.run(` inside `redeploy_service()`
-and add one line:
+**Break it on purpose.** In `mcp_server.py`, inside `redeploy_service()`, add one line:
 ```python
 proc = subprocess.run(
-    [sys.executable, str(SERVICE_SCRIPT), "restart"],
+    [sys.executable, str(SERVICE_SCRIPT),
+     "restart"],
     cwd=PROJECT_DIR,
     capture_output=True,
     text=True,
@@ -363,53 +251,39 @@ proc = subprocess.run(
     shell=True,   # <- add this line
 )
 ```
-Run `uv run pytest -v`. Does your test suite catch it? Then **remove the line**.
 
-Why it's dangerous:
-- The command goes through a shell (`cmd.exe` or `/bin/sh`), which treats `& ; | $( )` as instructions.
-- **Command injection:** any text the AI passes, or reads in a log, can become an extra command.
-- **Fragile quoting:** paths with spaces break, and Windows and Linux behave differently.
-- **Harder to stop:** a timeout kills the shell, but the program it started can keep running.
-- **Harder to review:** you can't see exactly what will run just by reading the code.
+Run your tests in Terminal A, then **remove the line**:
+```bash
+uv run pytest -v
+```
 
-✅ **Checkpoint:** all your tests pass again after removing `shell=True`.
+Does your test suite catch it?
 
 ---
 
 ## Connect your server to Codex
 
-*Tools give abilities. AGENTS.md gives rules.*
+In **Terminal B**, type `/quit` to close the build session.
 
-In **Terminal B**, type `/quit` to close the session you used for building.
-
-In **Terminal A**, make sure the bug is live, then register your server:
+In **Terminal A**:
 ```bash
-uv run service.py reset
-uv run service.py restart
-uv run scripts/hit.py /health        # -> 503 degraded
-
-codex mcp add shoplite-ops -- uv run --directory "$PWD" mcp_server.py      # Windows PowerShell
-codex mcp add shoplite-ops -- uv run --directory "$(pwd)" mcp_server.py    # macOS / Linux
-codex mcp list
+codex mcp add shoplite-ops -- uv run --directory "$PWD" mcp_server.py
 ```
-Everything after `--` is how Codex starts your server.
+macOS / Linux: use `"$(pwd)"` instead of `"$PWD"`.
 
-Start a fresh Codex session in **Terminal B**:
+In **Terminal B**, start a fresh session:
 ```bash
 codex
 ```
-Type `/mcp`. You should see `shoplite-ops` with 5 tools.
 
-`AGENTS.md` tells the agent to work **only through the shoplite-ops tools**, edit only
-`backend.py`, and never restart the backend by itself.
+`AGENTS.md` sets the rules: use only these tools, edit only `backend.py`, never restart by itself.
 
 ## One prompt
 
-Paste this into Codex:
+Paste this into Codex (Terminal B):
 ```text
 Check the server health. If it's failing, read the logs, fix the bug in backend.py, and restart the service.
 ```
-Approve tool calls and file edits when asked.
 
 ## Watch the agent work
 
@@ -419,11 +293,10 @@ Approve tool calls and file edits when asked.
 4. It makes a targeted fix in `backend.py` with Codex's own file editing.
 5. It restarts with your tool and verifies with a real request that the service works.
 
-**Verify it yourself** (Terminal A):
+Verify it yourself in Terminal A:
 ```bash
-uv run scripts/hit.py /orders/checkout     # -> HTTP 200
+uv run scripts/hit.py /orders/checkout      # HTTP 200
 ```
-**Run it again:** `uv run service.py reset`, `uv run service.py restart`, then `/quit` and `codex`.
 
 ---
 
@@ -431,22 +304,8 @@ uv run scripts/hit.py /orders/checkout     # -> HTTP 200
 
 | Symptom | Fix |
 |---|---|
-| `uv` not recognized (Windows) | Add the **folder** `C:\Users\<you>\.local\bin` to PATH (not `uv.exe`), then reopen **all** terminals |
-| `command not found: uv` (macOS / Linux) | `source $HOME/.local/bin/env`, or open a new terminal |
-| A tool doesn't give the expected output | Paste the command and its output into Codex once and ask it to fix `mcp_server.py`. Still wrong? Ask a TA for the catch-up file |
-| `Error: Connection closed` | Run `uv run mcp_server.py` to see the real error, then Ctrl+C |
-| `fastmcp list` doesn't show your tool | That step's code is missing. Re-run the prompt card or ask for the catch-up file |
-| Codex edited `backend.py` while building | `uv run service.py reset`, then restart Codex |
-| Codex runs `uv run mcp_server.py` and hangs | Press Esc and tell it: "use uv run fastmcp call to test" |
-| Codex is slow or rate-limited | Ask a TA for this step's catch-up file and keep going |
-| Inspector shows old behaviour | Click **Disconnect → Connect** |
-| Codex doesn't list the server | `codex mcp list`; re-add it with the absolute path; restart `codex`. Slow start: add `startup_timeout_sec = 30` under `[mcp_servers.shoplite-ops]` in `~/.codex/config.toml` |
-| Changed `mcp_server.py` while Codex was running | Restart Codex: it keeps the old server process |
-| `port 8000 is already in use` | `uv run service.py stop`. Still busy? Find what holds it: `lsof -i :8000` (macOS / Linux) or `netstat -ano \| findstr :8000` (Windows) |
-| Start over | `uv run service.py reset`, then `uv run service.py restart` |
-
-## Cleanup
-```bash
-uv run service.py stop
-codex mcp remove shoplite-ops
-```
+| `uv` not recognized (Windows) | Add the **folder** `C:\Users\<you>\.local\bin` to PATH (not `uv.exe`), then close and reopen VS Code and every terminal |
+| `command not found: uv` (macOS / Linux) | Open a new terminal |
+| A tool doesn't do what it should | Paste the command and its output into Codex and ask it to fix `mcp_server.py`. Still wrong? Ask a volunteer |
+| `Error: Connection closed` | `mcp_server.py` is missing or crashing. Ask Codex to check it, or ask a volunteer |
+| Codex doesn't list your server | Check you ran `codex mcp add` in the project folder, then `/quit` and start `codex` again |
