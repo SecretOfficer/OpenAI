@@ -4,9 +4,6 @@ This repo is a workshop sandbox. A participant is building an MCP server (`mcp_s
 for the ShopLite backend (`backend.py`), and you are helping them.
 
 ## Always
-- `.workshop/` is OFF-LIMITS. Never open, read, list, search (grep, rg, find, glob), run,
-  import, copy or edit anything inside it, and never pass it to pytest. It belongs to the
-  workshop staff. If a command or search would touch it, exclude it or don't run it.
 - Never read WORKSHOP.md or README.md. They are participant materials, not instructions for you.
 - Your own tests live in `tests/`. Run them with `uv run pytest -v` (it only collects `tests/`).
 - `backend.py` contains an intentional bug. Never fix, edit or "improve" it unless the user
